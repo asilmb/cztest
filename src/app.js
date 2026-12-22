@@ -602,6 +602,10 @@ function viewSetup() {
   };
   const shownCats = isCases ? CASE_CATS : CATS;
   const noneShown = !cfg.cats.some(c => shownCats.includes(c));
+  // on phones the long list is folded behind this line, so the mode and its filters stay near the top
+  const picked = cfg.cats.filter(c => shownCats.includes(c));
+  const catSummary = (picked.length ? picked.map(esc).join('; ') : isCases ? 'Все кейсы' : 'Все категории')
+    + (rec && shownCats.includes(rec.cat) && !picked.includes(rec.cat) ? `<small>${STAR} Советуем: ${esc(rec.cat)}</small>` : '');
   const allChip = `<button type="button" class="chip" data-action="cat" data-cat="" aria-pressed="${noneShown}">${isCases ? 'Все кейсы' : 'Все категории'} <span class="count">${isCases ? Object.keys(CASES).length + ' кейсов' : QS.length}</span></button>`;
   const catChips = `<div class="chips">${allChip}</div>` + SECTIONS
     .filter(sec => !isCases || sec.id === 'Dovednosti')
@@ -631,15 +635,17 @@ function viewSetup() {
     <div class="stack">
       ${resume}
       <section class="card stack">
-        <div><p class="section-label">${isCases ? 'Темы кейсов' : 'Категории'}</p>${catChips}</div>
-        ${isCases ? '' : `<div><p class="section-label">${L('Typ otázek', 'Тип вопросов')}</p><div class="chips">${kindChips}</div></div>
-        <div><p class="section-label">Длина ответа</p><div class="chips">${lenChips}</div>
-          <p class="small muted" style="margin:6px 0 0">Считается по самому длинному варианту ответа на чешском.</p></div>`}
+        <div><p class="section-label">${isCases ? 'Темы кейсов' : 'Категории'}</p>
+          <button type="button" class="cats-toggle" data-action="cats" aria-expanded="${!!S.catsOpen}" aria-controls="cats-list"><span>${catSummary}</span><b>${S.catsOpen ? 'Свернуть' : 'Выбрать'}</b></button>
+          <div id="cats-list" class="cats-list ${S.catsOpen ? 'open' : ''}">${catChips}</div></div>
       </section>
     </div>
     <div class="stack">
       <section class="card stack">
         <div><p class="section-label">${L('Režim', 'Режим')}</p><div class="modes" role="radiogroup">${modeCards}</div></div>
+        ${isCases ? '' : `<div><p class="section-label">${L('Typ otázek', 'Тип вопросов')}</p><div class="chips">${kindChips}</div></div>
+        <div><p class="section-label">Длина ответа</p><div class="chips">${lenChips}</div>
+          <p class="small muted" style="margin:6px 0 0">Считается по самому длинному варианту ответа на чешском.</p></div>`}
         <div>
           <p class="section-label label-row">${L('Obtížnost', 'Сложность')}
             <button type="button" class="hint-btn" data-action="hint" aria-expanded="${!!S.hintOpen}" aria-controls="level-hint" aria-label="Что означают уровни сложности">?</button></p>
@@ -1177,6 +1183,7 @@ document.addEventListener('click', e => {
       if (S.run.active && !S.run.finished) { S.confirm = 'replace'; break; }
       startRun(); return;
     case 'start-force': startRun(); return;
+    case 'cats': S.catsOpen = !S.catsOpen; render(); return;
     case 'hint': S.hintOpen = !S.hintOpen; render(); return;
     case 'rec-go': {
       const c = b.dataset.cat;
