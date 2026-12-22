@@ -55,6 +55,22 @@ const ICON = {
 /* ---------- questions ---------- */
 const kindOf = q => q.type === 'situation' || q.scenario ? 'situation' : (q.correct.length > 1 || q.type === 'multi' ? 'multi' : 'single');
 const QS = QUESTIONS.map(q => ({ ...q, correct: [...q.correct].sort((a, b) => a - b) })).map(q => ({ ...q, kind: kindOf(q) }));
+// answer length in sentences: the longest option counts, since all of them have to be read
+const ABBR = /(^|[\s("„])(tzv|např|tj|tzn|resp|popř|příp|mj|mil|tis|mld|č|čl|odst|písm|str|cca|vč|atd|apod|Ing|Mgr|JUDr|Bc|sb)$/i;
+function sentences(text) {
+  let n = 1;
+  for (const m of text.trim().matchAll(/[.!?](?=\s*["„(]?[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])/g)) {
+    const before = text.trim().slice(0, m.index);
+    if (m[0] !== '.' || !(ABBR.test(before) || /(^|[\s.])\p{L}$/u.test(before))) n++;
+  }
+  return n;
+}
+QS.forEach(q => { q.len = Math.min(3, Math.max(...q.options.map(o => sentences(T(o).cs)))); });
+const LENS = [
+  { id: 1, ru: 'Односложные', note: '1 предложение' },
+  { id: 2, ru: 'Средние', note: '2 предложения' },
+  { id: 3, ru: 'Сложные', note: '3 и больше' },
+];
 const QMAP = Object.fromEntries(QS.map(q => [q.id, q]));
 const CATS = [...new Set(QS.map(q => q.category))];
 // exam sections group the categories: knowledge questions and case studies
@@ -87,7 +103,7 @@ const MODES = {
 /* ---------- state ---------- */
 const emptyProgress = () => ({ v: 1, q: {}, history: [], bank: { id: BUILD.bank, builtAt: BUILD.builtAt }, updatedAt: 0 });
 const emptyRun = () => ({ active: false, updatedAt: 0 });
-const DEFAULT_CFG = { cats: [], kinds: [], mode: 'snowball', hard: false, count: 20, caseCount: 3 };
+const DEFAULT_CFG = { cats: [], kinds: [], lens: [], mode: 'snowball', hard: false, count: 20, caseCount: 3 };
 const prefs = Object.assign({ sound: true, ru: false, font: 1 }, lsGet('cztest:prefs') || {});
 prefs.dict = Object.assign({ dir: 'tm', speed: 1, count: 20, autoSpeak: false }, prefs.dict || {});
 if (!FONT_STEPS.includes(prefs.font)) prefs.font = 1;
@@ -370,7 +386,8 @@ function filtered(cfg) {
     const cats = cfg.cats.filter(c => CASE_CATS.includes(c));
     return QS.filter(q => q.case && (!cats.length || cats.includes(q.category)));
   }
-  return QS.filter(q => (!cfg.cats.length || cfg.cats.includes(q.category)) && (!cfg.kinds.length || cfg.kinds.includes(q.kind)));
+  return QS.filter(q => (!cfg.cats.length || cfg.cats.includes(q.category)) && (!cfg.kinds.length || cfg.kinds.includes(q.kind))
+    && (!cfg.lens.length || cfg.lens.includes(q.len)));
 }
 function poolFor(mode, list) {
   if (mode === 'errors') return list.filter(q => (st(q.id)?.w || 0) > 0);
@@ -414,7 +431,7 @@ function startRun() {
   const ids = pick(cfg.mode, list, clamp(cfgCount(cfg), min, max));
   S.run = {
     active: true, id: Date.now().toString(36), startedAt: Date.now(), mode: cfg.mode, hard: cfg.hard,
-    cats: cfg.cats.slice(), kinds: cfg.kinds.slice(), main: ids.length, order: ids, pos: 0, log: [],
+    cats: cfg.cats.slice(), kinds: cfg.kinds.slice(), lens: cfg.lens.slice(), main: ids.length, order: ids, pos: 0, log: [],
     firstOk: 0, firstBad: 0, finished: false, updatedAt: 0,
   };
   S.sel = []; S.confirm = null; S.screen = 'quiz'; S.lastRunSig = runSig();
@@ -601,6 +618,11 @@ function viewSetup() {
     .join('');
   const kindChips = KINDS.map(k => `<button type="button" class="chip" data-action="kind" data-kind="${k.id}" aria-pressed="${!cfg.kinds.length || cfg.kinds.includes(k.id)}">${L(k.cs, k.ru)} <span class="count">${QS.filter(q => q.kind === k.id).length}</span></button>`).join('');
 
+  // counts follow the chosen categories and question types
+  const lenBase = filtered({ ...cfg, lens: [] });
+  const lenChips = `<button type="button" class="chip" data-action="len" data-len="" aria-pressed="${!cfg.lens.length}">Любая <span class="count">${lenBase.length}</span></button>`
+    + LENS.map(l => `<button type="button" class="chip" data-action="len" data-len="${l.id}" aria-pressed="${cfg.lens.includes(l.id)}">${l.ru}: ${l.note} <span class="count">${lenBase.filter(q => q.len === l.id).length}</span></button>`).join('');
+
   const modeCards = Object.entries(MODES).map(([id, m]) => {
     const a = availFor(id, filtered({ ...cfg, mode: id }));
     return `<button type="button" class="mode" role="radio" data-action="mode" data-mode="${id}" aria-checked="${cfg.mode === id}">
@@ -610,7 +632,7 @@ function viewSetup() {
 
   const emptyMsg = cfg.mode === 'errors' ? L('Zatím nemáte žádné chyby. Projeďte nejdřív sněhovou kouli.', 'Ошибок пока нет. Сначала пройдите «Снежный ком».')
     : cfg.mode === 'review' ? L('Zatím nemáte žádné zvládnuté otázky k opakování.', 'Пока нет освоенных вопросов для повторения.')
-    : L('Výběru neodpovídá žádná otázka. Upravte kategorie nebo typy.', 'Под выбор не подходит ни один вопрос. Измените категории или типы.');
+    : L('Výběru neodpovídá žádná otázka. Upravte kategorie nebo typy.', 'Под выбор не подходит ни один вопрос. Измените категории, типы или длину ответа.');
   const startLabel = r.active && !r.finished ? L('Začít nový test', 'Начать новый тест') : L('Začít test', 'Начать тест');
 
   return `
@@ -619,7 +641,9 @@ function viewSetup() {
       ${resume}
       <section class="card stack">
         <div><p class="section-label">${isCases ? 'Темы кейсов' : 'Категории'}</p>${catChips}</div>
-        ${isCases ? '' : `<div><p class="section-label">${L('Typ otázek', 'Тип вопросов')}</p><div class="chips">${kindChips}</div></div>`}
+        ${isCases ? '' : `<div><p class="section-label">${L('Typ otázek', 'Тип вопросов')}</p><div class="chips">${kindChips}</div></div>
+        <div><p class="section-label">Длина ответа</p><div class="chips">${lenChips}</div>
+          <p class="small muted" style="margin:6px 0 0">Считается по самому длинному варианту ответа.</p></div>`}
       </section>
     </div>
     <div class="stack">
@@ -1143,6 +1167,12 @@ document.addEventListener('click', e => {
       if (cfg.cats.length === CATS.length) cfg.cats = [];
       break;
     }
+    case 'len': {
+      const l = Number(b.dataset.len);
+      cfg.lens = !l ? [] : cfg.lens.includes(l) ? cfg.lens.filter(x => x !== l) : [...cfg.lens, l];
+      if (cfg.lens.length === LENS.length) cfg.lens = [];
+      break;
+    }
     case 'kind': {
       const k = b.dataset.kind;
       let ks = cfg.kinds.length ? cfg.kinds.slice() : KINDS.map(x => x.id);
@@ -1161,7 +1191,7 @@ document.addEventListener('click', e => {
       const c = b.dataset.cat;
       cfg.cats = [c];
       if (CASE_CATS.includes(c)) cfg.mode = 'cases';
-      else { if (cfg.mode === 'cases') cfg.mode = 'snowball'; cfg.kinds = []; }
+      else { if (cfg.mode === 'cases') cfg.mode = 'snowball'; cfg.kinds = []; cfg.lens = []; }
       savePrefs(); S.screen = 'setup'; render(); window.scrollTo(0, 0); return;
     }
     case 'ddir': prefs.dict.dir = b.dataset.val === 'mt' ? 'mt' : 'tm'; savePrefs(); render(); return;
