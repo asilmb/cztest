@@ -55,22 +55,13 @@ const ICON = {
 /* ---------- questions ---------- */
 const kindOf = q => q.type === 'situation' || q.scenario ? 'situation' : (q.correct.length > 1 || q.type === 'multi' ? 'multi' : 'single');
 const QS = QUESTIONS.map(q => ({ ...q, correct: [...q.correct].sort((a, b) => a - b) })).map(q => ({ ...q, kind: kindOf(q) }));
-// answer length in sentences: the longest option counts, since all of them have to be read
-const ABBR = /(^|[\s("„])(tzv|např|tj|tzn|resp|popř|příp|mj|mil|tis|mld|č|čl|odst|písm|str|cca|vč|atd|apod|Ing|Mgr|JUDr|Bc|sb)$/i;
-function sentences(text) {
-  let n = 1;
-  for (const m of text.trim().matchAll(/[.!?](?=\s*["„(]?[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])/g)) {
-    const before = text.trim().slice(0, m.index);
-    if (m[0] !== '.' || !(ABBR.test(before) || /(^|[\s.])\p{L}$/u.test(before))) n++;
-  }
-  return n;
-}
-QS.forEach(q => { q.len = Math.min(3, Math.max(...q.options.map(o => sentences(T(o).cs)))); });
+// answer length in characters: the longest option counts, since all of them have to be read
 const LENS = [
-  { id: 1, ru: 'Односложные', note: '1 предложение' },
-  { id: 2, ru: 'Средние', note: '2 предложения' },
-  { id: 3, ru: 'Сложные', note: '3 и больше' },
+  { id: 1, max: 40, ru: 'Короткие', note: 'до 40 символов' },
+  { id: 2, max: 120, ru: 'Средние', note: '41–120' },
+  { id: 3, max: Infinity, ru: 'Длинные', note: 'больше 120' },
 ];
+QS.forEach(q => { const n = Math.max(...q.options.map(o => T(o).cs.length)); q.len = LENS.find(l => n <= l.max).id; });
 const QMAP = Object.fromEntries(QS.map(q => [q.id, q]));
 const CATS = [...new Set(QS.map(q => q.category))];
 // exam sections group the categories: knowledge questions and case studies
@@ -643,7 +634,7 @@ function viewSetup() {
         <div><p class="section-label">${isCases ? 'Темы кейсов' : 'Категории'}</p>${catChips}</div>
         ${isCases ? '' : `<div><p class="section-label">${L('Typ otázek', 'Тип вопросов')}</p><div class="chips">${kindChips}</div></div>
         <div><p class="section-label">Длина ответа</p><div class="chips">${lenChips}</div>
-          <p class="small muted" style="margin:6px 0 0">Считается по самому длинному варианту ответа.</p></div>`}
+          <p class="small muted" style="margin:6px 0 0">Считается по самому длинному варианту ответа на чешском.</p></div>`}
       </section>
     </div>
     <div class="stack">
